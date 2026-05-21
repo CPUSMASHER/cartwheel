@@ -336,31 +336,12 @@
                 // Remove the test program execution at the end
                 interpreterCode = interpreterCode.replace(/run_program\(program\)\s*$/, '');
                 
-                // Redirect print to capture output
-                const setupCode = `
-import sys
-from io import StringIO
-
-_captured_output = []
-
-class OutputCapture:
-    def write(self, text):
-        _captured_output.append(text)
-    
-    def flush(self):
-        pass
-
-_old_stdout = sys.stdout
-sys.stdout = OutputCapture()
-
-# Create a stub for the 'js' module
+                // Create a stub for the 'js' module
+                pyodide.runPython(`
 class JsStub:
     pass
 js = JsStub()
-`;
-                
-                // Run setup
-                pyodide.runPython(setupCode);
+                `);
                 
                 // Execute the interpreter code to define all functions and variables
                 pyodide.runPython(interpreterCode);
@@ -392,23 +373,35 @@ js = JsStub()
             try {
                 const userCode = codeEditor.value;
                 
-                // Clear output buffer before running
-                pyodide.runPython('_captured_output.clear()');
+                // Set up output capture in the global scope
+                pyodide.runPython(`
+import sys
+from io import StringIO
+
+# Capture output
+_output_capture = StringIO()
+_old_stdout = sys.stdout
+sys.stdout = _output_capture
+                `);
                 
                 // Create wrapper code that calls run_program with user code
                 const wrapperCode = `
 _user_program = ${JSON.stringify(userCode)}
 run_program(_user_program)
-`;
+
+# Get the captured output
+_final_output = sys.stdout.getvalue()
+# Restore stdout
+sys.stdout = _old_stdout
+                `;
                 
                 // Execute user code
                 pyodide.runPython(wrapperCode);
 
-                // Get captured output
-                const output = pyodide.runPython('_captured_output');
-                const outputStr = output.join('');
+                // Get the output
+                const outputStr = pyodide.runPython('_final_output');
                 
-                if (outputStr.trim()) {
+                if (outputStr && outputStr.trim()) {
                     outputStr.split('\n').forEach(line => {
                         if (line.trim()) {
                             logToConsole(line, 'output');
