@@ -323,9 +323,8 @@
             try {
                 statusText.textContent = 'Loading Pyodide...';
                 pyodide = await loadPyodide();
-                statusText.textContent = 'Loading interpreter...';
                 
-                // Setup output capture FIRST
+                // Setup output capture
                 pyodide.runPython(`
 import sys
 from io import StringIO
@@ -343,20 +342,32 @@ class OutputCapture:
 sys.stdout = OutputCapture()
                 `);
 
-                // Fetch and execute interpreter.py
+                statusText.textContent = 'Loading interpreter...';
+                
+                // Fetch interpreter.py
                 const response = await fetch('interpreter.py');
                 if (!response.ok) {
                     throw new Error('Failed to fetch interpreter.py');
                 }
-                const interpreterCode = await response.text();
+                let interpreterCode = await response.text();
                 
-                // Execute the entire interpreter code to define all functions
+                // Remove the test program execution at the end (the last run_program call)
+                interpreterCode = interpreterCode.replace(/run_program\(program\)\s*$/, '');
+                
+                // Create a stub for 'js' module since we're in browser
+                pyodide.runPython(`
+class JsModule:
+    pass
+js = JsModule()
+                `);
+                
+                // Execute the interpreter code to define all functions
                 pyodide.runPython(interpreterCode);
                 
                 statusText.textContent = 'Ready';
-                logToConsole('Cartwheel interpreter loaded successfully', 'info');
+                logToConsole('✓ Cartwheel interpreter loaded successfully', 'info');
             } catch (err) {
-                logToConsole(`Initialization error: ${err.message}`, 'error');
+                logToConsole(`✗ Initialization error: ${err.message}`, 'error');
                 statusText.textContent = 'Error loading';
                 console.error(err);
             }
@@ -384,14 +395,18 @@ sys.stdout = OutputCapture()
                 pyodide.runPython('_output_lines.clear()');
                 
                 // Create the program string and run it
-                const escapedCode = code.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
+                const escapedCode = code
+                    .replace(/\\/g, '\\\\')
+                    .replace(/"/g, '\\"')
+                    .replace(/\n/g, '\\n');
+                
                 pyodide.runPython(`
 program = """${escapedCode}"""
 run_program(program)
                 `);
 
                 // Get all captured output
-                const outputArray = pyodide.runPython('_output_lines');
+                const outputArray = pyodide.runPython('list(_output_lines)');
                 const outputStr = outputArray.join('');
                 
                 if (outputStr.trim()) {
@@ -406,8 +421,7 @@ run_program(program)
 
                 statusText.textContent = 'Execution complete';
             } catch (err) {
-                logToConsole(`Runtime error: ${err.message}`, 'error');
-                logToConsole(err.stack, 'error');
+                logToConsole(`✗ Runtime error: ${err.message}`, 'error');
                 statusText.textContent = 'Error';
             } finally {
                 isRunning = false;
