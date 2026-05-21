@@ -324,24 +324,6 @@
                 statusText.textContent = 'Loading Pyodide...';
                 pyodide = await loadPyodide();
                 
-                // Setup output capture
-                pyodide.runPython(`
-import sys
-from io import StringIO
-
-_output_lines = []
-
-class OutputCapture:
-    def write(self, text):
-        _output_lines.append(text)
-        sys.__stdout__.write(text)
-    
-    def flush(self):
-        pass
-
-sys.stdout = OutputCapture()
-                `);
-
                 statusText.textContent = 'Loading interpreter...';
                 
                 // Fetch interpreter.py
@@ -351,17 +333,36 @@ sys.stdout = OutputCapture()
                 }
                 let interpreterCode = await response.text();
                 
-                // Remove the test program execution at the end (the last run_program call)
+                // Remove the test program execution at the end
                 interpreterCode = interpreterCode.replace(/run_program\(program\)\s*$/, '');
                 
-                // Create a stub for 'js' module since we're in browser
-                pyodide.runPython(`
-class JsModule:
+                // Redirect print to capture output
+                const setupCode = `
+import sys
+from io import StringIO
+
+_captured_output = []
+
+class OutputCapture:
+    def write(self, text):
+        _captured_output.append(text)
+    
+    def flush(self):
+        pass
+
+_old_stdout = sys.stdout
+sys.stdout = OutputCapture()
+
+# Create a stub for the 'js' module
+class JsStub:
     pass
-js = JsModule()
-                `);
+js = JsStub()
+`;
                 
-                // Execute the interpreter code to define all functions
+                // Run setup
+                pyodide.runPython(setupCode);
+                
+                // Execute the interpreter code to define all functions and variables
                 pyodide.runPython(interpreterCode);
                 
                 statusText.textContent = 'Ready';
@@ -389,25 +390,23 @@ js = JsModule()
             consoleOutput.innerHTML = '';
 
             try {
-                const code = codeEditor.value;
+                const userCode = codeEditor.value;
                 
-                // Clear output buffer
-                pyodide.runPython('_output_lines.clear()');
+                // Clear output buffer before running
+                pyodide.runPython('_captured_output.clear()');
                 
-                // Create the program string and run it
-                const escapedCode = code
-                    .replace(/\\/g, '\\\\')
-                    .replace(/"/g, '\\"')
-                    .replace(/\n/g, '\\n');
+                // Create wrapper code that calls run_program with user code
+                const wrapperCode = `
+_user_program = ${JSON.stringify(userCode)}
+run_program(_user_program)
+`;
                 
-                pyodide.runPython(`
-program = """${escapedCode}"""
-run_program(program)
-                `);
+                // Execute user code
+                pyodide.runPython(wrapperCode);
 
-                // Get all captured output
-                const outputArray = pyodide.runPython('list(_output_lines)');
-                const outputStr = outputArray.join('');
+                // Get captured output
+                const output = pyodide.runPython('_captured_output');
+                const outputStr = output.join('');
                 
                 if (outputStr.trim()) {
                     outputStr.split('\n').forEach(line => {
@@ -422,6 +421,7 @@ run_program(program)
                 statusText.textContent = 'Execution complete';
             } catch (err) {
                 logToConsole(`✗ Runtime error: ${err.message}`, 'error');
+                console.error(err);
                 statusText.textContent = 'Error';
             } finally {
                 isRunning = false;
