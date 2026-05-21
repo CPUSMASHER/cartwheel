@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cartwheel Web IDE</title>
+    <script async src="https://cdn.jsdelivr.net/pyodide/v0.23.4/full/pyodide.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #1e1e1e;
+            color: #e0e0e0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .header {
+            background: #252526;
+            padding: 12px 20px;
+            border-bottom: 1px solid #3e3e42;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h1 {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .header-buttons {
+            display: flex;
+            gap: 8px;
+        }
+
+        button {
+            padding: 8px 16px;
+            background: #007acc;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background: #005a9e;
+        }
+
+        button:active {
+            background: #004578;
+        }
+
+        button:disabled {
+            background: #444;
+            cursor: not-allowed;
+        }
+
+        .container {
+            display: flex;
+            flex: 1;
+            gap: 1px;
+            overflow: hidden;
+            background: #1e1e1e;
+        }
+
+        .editor-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: #1e1e1e;
+            border-right: 1px solid #3e3e42;
+        }
+
+        .editor-label {
+            padding: 8px 12px;
+            background: #252526;
+            border-bottom: 1px solid #3e3e42;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            color: #858585;
+        }
+
+        #code-editor {
+            flex: 1;
+            padding: 16px;
+            background: #1e1e1e;
+            color: #d4d4d4;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            line-height: 1.6;
+            border: none;
+            outline: none;
+            resize: none;
+            tab-size: 4;
+            -moz-tab-size: 4;
+        }
+
+        .right-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: #1e1e1e;
+        }
+
+        .tabs {
+            display: flex;
+            background: #252526;
+            border-bottom: 1px solid #3e3e42;
+        }
+
+        .tab {
+            padding: 10px 16px;
+            background: #252526;
+            border: none;
+            color: #858585;
+            cursor: pointer;
+            font-size: 13px;
+            border-bottom: 2px solid transparent;
+            transition: all 0.2s;
+        }
+
+        .tab:hover {
+            color: #d4d4d4;
+            background: #2d2d30;
+        }
+
+        .tab.active {
+            color: #007acc;
+            border-bottom-color: #007acc;
+            background: #1e1e1e;
+        }
+
+        .output-content {
+            flex: 1;
+            overflow: hidden;
+            display: none;
+        }
+
+        .output-content.active {
+            display: flex;
+            flex-direction: column;
+        }
+
+        #console-output {
+            flex: 1;
+            padding: 12px;
+            overflow-y: auto;
+            background: #1e1e1e;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+
+        #canvas-display {
+            flex: 1;
+            background: #2d2d30;
+            border: 1px solid #3e3e42;
+            cursor: crosshair;
+        }
+
+        .console-line {
+            margin: 2px 0;
+        }
+
+        .console-line.error {
+            color: #f48771;
+        }
+
+        .console-line.output {
+            color: #d4d4d4;
+        }
+
+        .console-line.info {
+            color: #4ec9b0;
+        }
+
+        .clear-btn {
+            padding: 8px 12px;
+            margin: 8px;
+            background: #3e3e42;
+            color: #d4d4d4;
+            border: 1px solid #3e3e42;
+        }
+
+        .clear-btn:hover {
+            background: #4e4e54;
+        }
+
+        .status-bar {
+            background: #252526;
+            padding: 8px 20px;
+            border-top: 1px solid #3e3e42;
+            font-size: 12px;
+            color: #858585;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        ::-webkit-scrollbar {
+            width: 12px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #1e1e1e;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #464647;
+            border-radius: 6px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #5a5a5a;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🎪 Cartwheel Web IDE</h1>
+        <div class="header-buttons">
+            <button id="run-btn">▶ Run</button>
+            <button id="stop-btn" disabled>⊗ Stop</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="editor-panel">
+            <div class="editor-label">Code Editor</div>
+            <textarea id="code-editor" spellcheck="false">logval "Hello world";
+</textarea>
+        </div>
+
+        <div class="right-panel">
+            <div class="tabs">
+                <button class="tab active" data-tab="console">Console</button>
+                <button class="tab" data-tab="canvas">Display Surface</button>
+            </div>
+
+            <div id="console" class="output-content active">
+                <div id="console-output"></div>
+                <button class="clear-btn">Clear Console</button>
+            </div>
+
+            <div id="canvas" class="output-content">
+                <canvas id="canvas-display"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="status-bar">
+        <span id="status-text">Ready</span>
+        <span id="line-count">Line 1, Col 1</span>
+    </div>
+
+    <script>
+        let pyodide = null;
+        let isRunning = false;
+        let interpreterCode = null;
+
+        const consoleOutput = document.getElementById('console-output');
+        const runBtn = document.getElementById('run-btn');
+        const stopBtn = document.getElementById('stop-btn');
+        const codeEditor = document.getElementById('code-editor');
+        const statusText = document.getElementById('status-text');
+        const lineCount = document.getElementById('line-count');
+        const canvas = document.getElementById('canvas-display');
+        const ctx = canvas.getContext('2d');
+
+        // Initialize canvas
+        function resizeCanvas() {
+            canvas.width = canvas.clientWidth;
+            canvas.height = canvas.clientHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // Tab switching
+        document.querySelectorAll('.tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                document.querySelectorAll('.output-content').forEach(c => c.classList.remove('active'));
+                tab.classList.add('active');
+                const tabName = tab.dataset.tab;
+                document.getElementById(tabName).classList.add('active');
+            });
+        });
+
+        // Clear console
+        document.querySelector('.clear-btn').addEventListener('click', () => {
+            consoleOutput.innerHTML = '';
+        });
+
+        // Line counter
+        codeEditor.addEventListener('keyup', () => {
+            const lines = codeEditor.value.split('\n');
+            const currentLine = codeEditor.value.substring(0, codeEditor.selectionStart).split('\n').length;
+            const col = codeEditor.selectionStart - codeEditor.value.lastIndexOf('\n', codeEditor.selectionStart);
+            lineCount.textContent = `Line ${currentLine}, Col ${col}`;
+        });
+
+        // Initialize Pyodide
+        async function initPyodide() {
+            try {
+                statusText.textContent = 'Loading Pyodide...';
+                pyodide = await loadPyodide();
+                statusText.textContent = 'Downloading interpreter...';
+                
+                // Fetch the interpreter.py file
+                const response = await fetch('interpreter.py');
+                interpreterCode = await response.text();
+                
+                // Load it into Pyodide
+                pyodide.runPython(interpreterCode);
+                
+                statusText.textContent = 'Ready';
+            } catch (err) {
+                logToConsole(`Initialization error: ${err.message}`, 'error');
+                statusText.textContent = 'Error loading';
+            }
+        }
+
+        // Log to console
+        function logToConsole(text, type = 'output') {
+            const line = document.createElement('div');
+            line.className = `console-line ${type}`;
+            line.textContent = text;
+            consoleOutput.appendChild(line);
+            consoleOutput.scrollTop = consoleOutput.scrollHeight;
+        }
+
+        // Run code
+        async function runCode() {
+            if (!pyodide) {
+                logToConsole('Pyodide not loaded yet', 'error');
+                return;
+            }
+
+            if (isRunning) return;
+
+            isRunning = true;
+            runBtn.disabled = true;
+            stopBtn.disabled = false;
+            statusText.textContent = 'Running...';
+            consoleOutput.innerHTML = '';
+
+            try {
+                const code = codeEditor.value;
+                
+                // Redirect Python print to our console
+                pyodide.runPython(`
+import sys
+from io import StringIO
+
+class ConsoleCapture:
+    def __init__(self, callback):
+        self.callback = callback
+        self.buffer = ""
+    
+    def write(self, text):
+        self.callback(text)
+        self.buffer += text
+    
+    def flush(self):
+        pass
+
+_console_output = ""
+def _log_output(text):
+    global _console_output
+    _console_output += text
+
+sys.stdout = ConsoleCapture(_log_output)
+                `);
+
+                // Run the user code
+                pyodide.runPython(`
+program = """${code.replace(/"/g, '\\"')}"""
+run_program(program)
+                `);
+
+                // Capture output
+                const output = pyodide.runPython('_console_output');
+                if (output) {
+                    output.split('\n').forEach(line => {
+                        if (line.trim()) {
+                            logToConsole(line, 'output');
+                        }
+                    });
+                }
+
+                statusText.textContent = 'Execution complete';
+            } catch (err) {
+                logToConsole(`Runtime error: ${err.message}`, 'error');
+                statusText.textContent = 'Error';
+            } finally {
+                isRunning = false;
+                runBtn.disabled = false;
+                stopBtn.disabled = true;
+            }
+        }
+
+        // Event listeners
+        runBtn.addEventListener('click', runCode);
+        stopBtn.addEventListener('click', () => {
+            isRunning = false;
+            runBtn.disabled = false;
+            stopBtn.disabled = true;
+            statusText.textContent = 'Stopped';
+        });
+
+        // Keyboard shortcut: Ctrl+Enter to run
+        codeEditor.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                runCode();
+            }
+        });
+
+        // Initialize on load
+        window.addEventListener('load', initPyodide);
+    </script>
+</body>
+</html>
