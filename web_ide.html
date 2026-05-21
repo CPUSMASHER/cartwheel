@@ -267,7 +267,6 @@
     <script>
         let pyodide = null;
         let isRunning = false;
-        let interpreterCode = null;
 
         const consoleOutput = document.getElementById('console-output');
         const runBtn = document.getElementById('run-btn');
@@ -310,27 +309,6 @@
             lineCount.textContent = `Line ${currentLine}, Col ${col}`;
         });
 
-        // Initialize Pyodide
-        async function initPyodide() {
-            try {
-                statusText.textContent = 'Loading Pyodide...';
-                pyodide = await loadPyodide();
-                statusText.textContent = 'Downloading interpreter...';
-                
-                // Fetch the interpreter.py file
-                const response = await fetch('interpreter.py');
-                interpreterCode = await response.text();
-                
-                // Load it into Pyodide
-                pyodide.runPython(interpreterCode);
-                
-                statusText.textContent = 'Ready';
-            } catch (err) {
-                logToConsole(`Initialization error: ${err.message}`, 'error');
-                statusText.textContent = 'Error loading';
-            }
-        }
-
         // Log to console
         function logToConsole(text, type = 'output') {
             const line = document.createElement('div');
@@ -338,6 +316,50 @@
             line.textContent = text;
             consoleOutput.appendChild(line);
             consoleOutput.scrollTop = consoleOutput.scrollHeight;
+        }
+
+        // Initialize Pyodide
+        async function initPyodide() {
+            try {
+                statusText.textContent = 'Loading Pyodide...';
+                pyodide = await loadPyodide();
+                statusText.textContent = 'Loading interpreter...';
+                
+                // Setup output capture FIRST
+                pyodide.runPython(`
+import sys
+from io import StringIO
+
+_output_lines = []
+
+class OutputCapture:
+    def write(self, text):
+        _output_lines.append(text)
+        sys.__stdout__.write(text)
+    
+    def flush(self):
+        pass
+
+sys.stdout = OutputCapture()
+                `);
+
+                // Fetch and execute interpreter.py
+                const response = await fetch('interpreter.py');
+                if (!response.ok) {
+                    throw new Error('Failed to fetch interpreter.py');
+                }
+                const interpreterCode = await response.text();
+                
+                // Execute the entire interpreter code to define all functions
+                pyodide.runPython(interpreterCode);
+                
+                statusText.textContent = 'Ready';
+                logToConsole('Cartwheel interpreter loaded successfully', 'info');
+            } catch (err) {
+                logToConsole(`Initialization error: ${err.message}`, 'error');
+                statusText.textContent = 'Error loading';
+                console.error(err);
+            }
         }
 
         // Run code
@@ -358,50 +380,34 @@
             try {
                 const code = codeEditor.value;
                 
-                // Redirect Python print to our console
+                // Clear output buffer
+                pyodide.runPython('_output_lines.clear()');
+                
+                // Create the program string and run it
+                const escapedCode = code.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
                 pyodide.runPython(`
-import sys
-from io import StringIO
-
-class ConsoleCapture:
-    def __init__(self, callback):
-        self.callback = callback
-        self.buffer = ""
-    
-    def write(self, text):
-        self.callback(text)
-        self.buffer += text
-    
-    def flush(self):
-        pass
-
-_console_output = ""
-def _log_output(text):
-    global _console_output
-    _console_output += text
-
-sys.stdout = ConsoleCapture(_log_output)
-                `);
-
-                // Run the user code
-                pyodide.runPython(`
-program = """${code.replace(/"/g, '\\"')}"""
+program = """${escapedCode}"""
 run_program(program)
                 `);
 
-                // Capture output
-                const output = pyodide.runPython('_console_output');
-                if (output) {
-                    output.split('\n').forEach(line => {
+                // Get all captured output
+                const outputArray = pyodide.runPython('_output_lines');
+                const outputStr = outputArray.join('');
+                
+                if (outputStr.trim()) {
+                    outputStr.split('\n').forEach(line => {
                         if (line.trim()) {
                             logToConsole(line, 'output');
                         }
                     });
+                } else {
+                    logToConsole('(no output)', 'info');
                 }
 
                 statusText.textContent = 'Execution complete';
             } catch (err) {
                 logToConsole(`Runtime error: ${err.message}`, 'error');
+                logToConsole(err.stack, 'error');
                 statusText.textContent = 'Error';
             } finally {
                 isRunning = false;
